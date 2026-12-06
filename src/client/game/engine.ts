@@ -12,7 +12,7 @@ import { outfitFor } from './art';
 import { audio } from './audio';
 import { Coach, type CoachHud } from './coach';
 import { Renderer } from './render';
-import type { Overlay, View } from './view';
+import { type Overlay, STICK_R, type View } from './view';
 
 export type GunHud = { id: WeaponId; mag: number; max: number } | null;
 export type Hud = {
@@ -57,6 +57,8 @@ export type Hud = {
   jumpNow: boolean;
   paused: boolean;
   crouch: boolean;
+  /** Auto-run is on: you keep running without holding the stick. */
+  autoRun: boolean;
   /** Standing or crouching inside a bush. */
   inBush: boolean;
   frags: number;
@@ -135,7 +137,9 @@ const NO_ONCE: Once = { jump: false, reload: false, swap: false, heal: false, tr
 type NadeAim = { kind: NadeKind; id: number; ox: number; oy: number; drag: number; ang: number; key: boolean };
 /** Dragging the grenade button this far (px) throws it all the way. */
 const NADE_DRAG = 110;
-const STICK = 54;
+/** Joystick: full speed at STICK pixels from where your thumb landed, nothing within DEAD. */
+const STICK = STICK_R;
+const DEAD = 10;
 /** How far you can glide from the plane: freefall plus parachute. */
 const REACH = 380;
 
@@ -155,6 +159,11 @@ export class Engine {
   private finished = false;
   private keys = new Set<string>();
   private move: Touch | null = null;
+  /** Auto-run: keep running without holding the stick (3D: where the camera faces; top-down: the way you last ran). */
+  private autoRun = false;
+  private autoDir = 0;
+  private lastDir: number | null = null;
+  private autoRunTold = false;
   private fireT: (Touch & { manual: boolean; ang: number }) | null = null;
   /** 3D view: a thumb dragging on the right side to look around, or the right mouse button. */
   private look: Touch | null = null;
@@ -289,6 +298,9 @@ export class Engine {
     if (!p.alive || p.stage !== 'ground') return;
     const firing = !!this.fireT || (this.mouse.down && this.mouse.inside) || (settings.get().simple && m.target >= 0);
     if (!firing) return;
+    // Right after your target goes down the camera stays put for a moment instead of swinging off
+    // to the next enemy.
+    if (m.t - m.lostAt < 0.6) return;
     const def = WEAPONS[m.weapon(p)];
     const range = def.id === 'fists' ? 3 : def.range;
     const yaw = this.r.yaw();
@@ -399,6 +411,22 @@ export class Engine {
   }
   crouch(): void {
     this.once.crouch = true;
+  }
+  /** The auto-run button: tap to keep running hands-free, tap again to stop. */
+  toggleAutoRun(): void {
+    audio.unlock();
+    const p = this.m.player;
+    if (!this.autoRun && (!p.alive || p.stage !== 'ground' || this.m.over)) return;
+    this.autoRun = !this.autoRun;
+    if (this.autoRun) {
+      this.autoDir = this.lastDir ?? p.face;
+      if (!this.autoRunTold) {
+        this.autoRunTold = true;
+        this.toast(this.r.tpp ? '🏃 Auto-run on. Drag the right side to steer, tap again to stop' : '🏃 Auto-run on. Push the stick to change direction, tap again to stop', 'info');
+      }
+    }
+    audio.click();
+    this.emitHud();
   }
 
   // ---------------------------------------------------------------- grenades
@@ -674,7 +702,7 @@ export class Engine {
     if (!f || f.id !== id) return;
     if (this.r.tpp) {
       // 3D: dragging FIRE turns the camera, like dragging the right side.
-      this.r.turn((x - f.x) * 1.1, (y - f.y) * 0.7);
+      this.r.turn((x - f.x) * 0.92, (y - f.y) * 0.58);
       f.x = x;
       f.y = y;
       if (Math.hypot(x - f.ox, y - f.oy) > 12) this.r.looking = true;
@@ -830,7 +858,7 @@ export class Engine {
       }
     }
     if (this.look && e.pointerId === this.look.id) {
-      this.r.turn((e.clientX - this.look.x) * 1.15, (e.clientY - this.look.y) * 0.75);
+      this.r.turn((e.clientX - this.look.x) * 0.95, (e.clientY - this.look.y) * 0.62);
       this.look.moved = Math.max(this.look.moved, Math.hypot(e.clientX - this.look.ox, e.clientY - this.look.oy));
       this.look.x = e.clientX;
       this.look.y = e.clientY;
@@ -948,12 +976,32 @@ export class Engine {
       const dx = this.move.x - this.move.ox;
       const dy = this.move.y - this.move.oy;
       const d = Math.hypot(dx, dy);
-      if (d > 6) {
-        const s = Math.min(1, d / STICK) / d;
-        mx = dx * s;
-        my = dy * s;
+      if (d > DEAD) {
+        // A gentle curve: a small push walks, a full push runs.
+        const k = Math.pow(Math.min(1, (d - DEAD) / (STICK - DEAD)), 1.3);
+        mx = (dx / d) * k;
+        my = (dy / d) * k;
       }
     }
+    const steering = mx !== 0 || my !== 0;
+    if (this.autoRun && (!p.alive || p.stage !== 'ground' || m.over)) {
+      this.autoRun = false;
+      this.emitHud();
+    }
+    if (steering && !tpp) {
+      this.lastDir = Math.atan2(my, mx);
+      if (this.autoRun) this.autoDir = this.lastDir;
+    }
+    if (this.autoRun && !steering) {
+      // 3D: straight ahead wherever the camera looks. Top-down: on the way you last pushed.
+      if (tpp) my = -1;
+      else {
+        mx = Math.cos(this.autoDir);
+        my = Math.sin(this.autoDir);
+      }
+    }
+    // Lets the 3D camera know you're steering, so it doesn't swing round after you.
+    this.r.steering = steering || this.autoRun;
     if (tpp && (mx !== 0 || my !== 0)) {
       // Up on the stick is wherever the camera faces.
       const yaw = this.r.yaw();
@@ -1007,7 +1055,7 @@ export class Engine {
       const cur = m.gun(p);
       if (offer && isGun(offer) && (!cur || WEAPONS[offer].rank > WEAPONS[cur.id].rank)) take = true;
     }
-    const inp: PlayerInput = { mx, my, aim, soft, fire, autoFire: simple, jump: o.jump, reload: o.reload, swap: o.swap, heal, trap: o.trap, take, quit: o.quit, crouch: o.crouch, toss: o.toss };
+    const inp: PlayerInput = { mx, my, aim, soft, fire, autoFire: simple, jump: o.jump, reload: o.reload, swap: o.swap, heal, trap: o.trap, take, quit: o.quit, crouch: o.crouch, toss: o.toss, look: tpp ? this.r.yaw() : null };
     this.once = { ...NO_ONCE };
     return inp;
   }
@@ -1403,6 +1451,7 @@ export class Engine {
       jumpNow: p.stage === 'plane' && !!mk && this.bestJumpT >= 0 && t >= this.bestJumpT - 1.2 && t <= this.bestJumpT + 1.5,
       paused: this.userPaused,
       crouch: p.crouch,
+      autoRun: this.autoRun,
       inBush: p.alive && p.stage === 'ground' && p.bush >= 0,
       frags: p.frags,
       smokes: p.smokes,

@@ -10,6 +10,9 @@ export const K = {
   post: (d: number) => `d:${d}:post`,
   postLock: (d: number) => `d:${d}:postlock`,
   sticky: (d: number) => `d:${d}:sticky`,
+  /** The pinned "always today" post (it has no day of its own, so it always opens the current island). */
+  hub: 'hub:post',
+  hubLock: 'hub:lock',
   postDay: (postId: string) => `post:${postId}`,
   lb: (d: number) => `${RULES}:d:${d}:lb`,
   best: (d: number) => `${RULES}:d:${d}:best`,

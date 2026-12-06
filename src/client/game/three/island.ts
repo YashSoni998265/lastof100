@@ -279,6 +279,11 @@ export class Island {
   private aniso: number;
   private hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   private bushMats: THREE.Matrix4[] = [];
+  /** Leaves (canopies, and the tops of conifers): the whole-island mesh and where each tree went in the per-cell copies. */
+  private treeParts: { src: THREE.InstancedMesh; where: { mesh: THREE.InstancedMesh; j: number }[] }[] = [];
+  /** Trees drawn see-through right now: their real transforms, and the see-through copies standing in for them. */
+  private ghostTrees = new Map<number, { saved: THREE.Matrix4[]; ghosts: THREE.Mesh[] }>();
+  private spareGhosts: THREE.Mesh[] = [];
 
   constructor(w: World, biome: Biome, low: boolean, aniso: number) {
     this.w = w;
@@ -384,7 +389,8 @@ export class Island {
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       this.far.add(im);
-      this.split(im, treeAt);
+      const where = this.split(im, treeAt);
+      if (im !== trunks) this.treeParts.push({ src: im, where });
     }
 
     // Bushes: a little over waist high, so you hide by crouching.
@@ -499,6 +505,64 @@ export class Island {
       this.bushMats[i].decompose(this.openBush.position, this.openBush.quaternion, this.openBush.scale);
       this.openBush.visible = true;
     } else this.openBush.visible = false;
+  }
+
+  /**
+   * Draws these trees' leaves see-through (the trees between the camera and you) and puts back the
+   * ones no longer in the way. Like the bush you hide in: the solid copy is hidden and a faint one
+   * stands in its place.
+   */
+  seeThroughTrees(list: number[]): void {
+    for (const [i, g] of this.ghostTrees) {
+      if (list.includes(i)) continue;
+      this.treeParts.forEach((part, k) => this.putTree(part, i, g.saved[k]));
+      for (const gm of g.ghosts) {
+        gm.visible = false;
+        this.spareGhosts.push(gm);
+      }
+      this.ghostTrees.delete(i);
+    }
+    for (const i of list) {
+      if (this.ghostTrees.has(i)) continue;
+      const saved: THREE.Matrix4[] = [];
+      const ghosts: THREE.Mesh[] = [];
+      for (const part of this.treeParts) {
+        const mat = new THREE.Matrix4();
+        part.src.getMatrixAt(i, mat);
+        saved.push(mat);
+        const gm = this.spareGhosts.pop() ?? this.newGhost();
+        gm.geometry = part.src.geometry;
+        const gmat = gm.material as THREE.MeshLambertMaterial;
+        if (part.src.instanceColor) part.src.getColorAt(i, gmat.color);
+        else gmat.color.set(0xffffff);
+        mat.decompose(gm.position, gm.quaternion, gm.scale);
+        gm.visible = true;
+        ghosts.push(gm);
+        this.putTree(part, i, this.hidden);
+      }
+      this.ghostTrees.set(i, { saved, ghosts });
+    }
+  }
+
+  private putTree(part: { src: THREE.InstancedMesh; where: { mesh: THREE.InstancedMesh; j: number }[] }, i: number, m: THREE.Matrix4): void {
+    // Upload just this tree, not the whole island's worth of trees.
+    part.src.setMatrixAt(i, m);
+    part.src.instanceMatrix.addUpdateRange(i * 16, 16);
+    part.src.instanceMatrix.needsUpdate = true;
+    const w = part.where[i];
+    if (w) {
+      w.mesh.setMatrixAt(w.j, m);
+      w.mesh.instanceMatrix.addUpdateRange(w.j * 16, 16);
+      w.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private newGhost(): THREE.Mesh {
+    const gm = new THREE.Mesh(undefined, new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false, flatShading: true }));
+    gm.renderOrder = 2;
+    gm.visible = false;
+    this.group.add(gm);
+    return gm;
   }
 
   /** Sharp ground tiles around (x, y), baking a couple per frame. */

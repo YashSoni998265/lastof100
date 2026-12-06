@@ -2,6 +2,8 @@
 
 **You against 99 trained bots. One island a day. Last one standing.**
 
+Built from scratch for Reddit's Game of the Day Hackathon (December 2026).
+
 Every day a new island drops into the subreddit. A cargo plane crosses it, you jump, steer your parachute down, loot guns and armour, and fight your way through 99 bots while a storm closes in, lightning hunts you and Redditors' traps hide in the grass. A match lasts about five minutes and only one player walks out.
 
 ## How to play
@@ -12,7 +14,7 @@ Every day a new island drops into the subreddit. A cargo plane crosses it, you j
    - Light and heavy vests soak up gunfire. Bandages heal to 75; a medkit heals to 100.
    - Energy drinks make you faster for 10 seconds. A radar shows nearby enemies and traps.
    - **Supply drops** fall into the next circle under red smoke: heavy vest, medkit and a top gun, if you can get there first.
-3. **Fight.** Hold **FIRE** to shoot the nearest enemy you can see, or drag the FIRE button to aim by hand. Buildings and rocks block bullets; trees hide you from far away. Keep moving: moving targets are harder to hit. Your blue shield recharges when you break away from a fight.
+3. **Fight.** Hold **FIRE** to shoot the closest enemy in front of you, or drag the FIRE button to aim by hand. After a kill, aim help keeps you facing the same way for a moment, then turns you smoothly to the next enemy. Buildings and rocks block bullets; trees hide you from far away. Keep moving: moving targets are harder to hit. Your blue shield recharges when you break away from a fight.
 4. **Hide and sneak.** Crouch in a bush and bots walking past won't spot you, and you can wait there longer than the 10-second idle limit. Firing gives your position away.
 5. **Grenades.** Tap the grenade button to throw at whoever you're fighting, or drag it to aim (the arc shows where it lands). Frags flush people out of cover and walls block the blast; smoke blocks everyone's view while you heal or run. When a frag lands near you, a ring pulses on the ground: get out of it.
 6. **Survive.** The storm closes six times and hurts more at every stage. Lightning strikes around you (a red circle means move!). Bear traps hide near houses. If you stand still for 10 seconds out in the open, the bots hear you and come for you. In the final three, your heartbeat kicks in.
@@ -20,10 +22,10 @@ Every day a new island drops into the subreddit. A cargo plane crosses it, you j
 
 **Two ways to see the island.** Pick the camera on the home screen:
 - **Top-down**, the classic map view: easy to read and great on any phone.
-- **3D behind you** (new): the same island and the same match from over your soldier's shoulder. Drag the left side to move and the right side to look around. Hold FIRE and the camera swings onto an enemy in front of you. Red arrows at the screen edge warn you about bots coming from behind. The plane ride, skydive, parachute, kill cam and victory all play out in 3D, along with the weather twists (night with a torch, thick fog).
+- **3D behind you** (new): the same island and the same match from over your soldier's shoulder. Drag the left side to move and the right side to look around; the camera only turns when you drag, so you always run where you push. Trees between the camera and you turn see-through. Hold FIRE and the camera swings onto an enemy in front of you. Red arrows at the screen edge warn you about bots coming from behind. The plane ride, skydive, parachute, kill cam and victory all play out in 3D, along with the weather twists (night with a torch, thick fog).
 - If a device can't draw 3D, the game quietly uses the map view instead.
 
-**Controls.** Phone: drag anywhere to move, hold or drag FIRE, and use the buttons around it for reload, crouch, heal, grenades and your trap. Desktop: WASD to move, mouse to aim and click to fire, R reload, Q swap, H heal, C crouch, hold G (frag) or V (smoke) to aim at the mouse and let go to throw, T trap, F take, M map, Space to jump or open your parachute.
+**Controls.** Phone: drag anywhere to move (a small push walks, a full push runs), tap **AUTO** to keep running hands-free (tap it again to stop), hold or drag FIRE, and use the buttons around it for reload, crouch, heal, grenades and your trap. Desktop: WASD to move, mouse to aim and click to fire, R reload, Q swap, H heal, C crouch, hold G (frag) or V (smoke) to aim at the mouse and let go to throw, T trap, F take, M map, Space to jump or open your parachute.
 
 ## The bots
 
@@ -57,7 +59,7 @@ The match runs on your device, so the server checks every ranked result before i
 
 ## For moderators
 
-Install the app and today's island is posted automatically. A new island is posted every day at 00:01 UTC, and the previous day's champion is crowned at the same time. Moderators can also use the subreddit menu item **"Last of 100: post today's island"**.
+Install the app and today's island is posted automatically. A new island is posted every day at 00:01 UTC, and the previous day's champion is crowned at the same time. The app also pins one **"Play today's island"** post that always opens the current island, so there's a single link to share that never goes out of date. Moderators can use the subreddit menu items **"Last of 100: post today's island"** and **"Last of 100: pin the always-today post"**.
 
 ## Tech
 
