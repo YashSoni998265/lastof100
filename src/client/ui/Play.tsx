@@ -461,6 +461,12 @@ export const Play = ({ cfg, username, practice, seed, founderTraps, onFinish, on
               </div>
             </div>
 
+            {/* Auto-run: tap to keep running hands-free, tap again to stop. */}
+            <button className={`abtn autorun${hud.autoRun ? ' on' : ''}`} onPointerDown={(ev) => act(ev, (e) => e.toggleAutoRun())} aria-label={hud.autoRun ? 'Stop auto-run' : 'Auto-run'} aria-pressed={hud.autoRun}>
+              <Icon name="run" size={26} color={hud.autoRun ? '#8ff0b0' : '#fff'} />
+              <span className="lab">{hud.autoRun ? 'ON' : 'AUTO'}</span>
+            </button>
+
             <div className="actions">
               <div className="slots2">
                 {hud.guns.map((g, i) => (

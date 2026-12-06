@@ -34,6 +34,13 @@
         "endpoint": "/internal/menu/post-create"
       },
       {
+        "label": "Last of 100: pin the always-today post",
+        "description": "One pinned post that always opens today's island (the link to share)",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/post-hub"
+      },
+      {
         "label": "Last of 100: player stats",
         "description": "How many people opened and played the game",
         "location": "subreddit",

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { UiResponse } from '@devvit/web/shared';
 import { context } from '@devvit/web/server';
-import { ensureDayPost, today } from '../core/game';
+import { ensureDayPost, ensureHubPost, today } from '../core/game';
 import { getStats } from '../core/stats';
 
 export const menu = new Hono();
@@ -14,6 +14,17 @@ menu.post('/post-create', async (c) => {
   } catch (error) {
     console.error(`Error creating post: ${String(error)}`);
     return c.json<UiResponse>({ showToast: 'Could not create the island post' }, 400);
+  }
+});
+
+/** Moderator tool: make sure the pinned "always today" post exists and open it. */
+menu.post('/post-hub', async (c) => {
+  try {
+    const postId = await ensureHubPost();
+    return c.json<UiResponse>({ navigateTo: `https://reddit.com/r/${context.subredditName}/comments/${postId.replace('t3_', '')}` }, 200);
+  } catch (error) {
+    console.error(`Error creating the always-today post: ${String(error)}`);
+    return c.json<UiResponse>({ showToast: 'Could not create the always-today post' }, 400);
   }
 });
 

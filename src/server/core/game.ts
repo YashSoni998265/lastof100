@@ -482,6 +482,45 @@ export const ensureDayPost = async (d: number): Promise<string> => {
   return post.id;
 };
 
+/**
+ * The pinned "always today" post: one link that never goes out of date. It has no day of its own,
+ * so it always opens the current island (see postDayOf), while each day still gets its own post and
+ * results thread. Made once, pinned to the top of the subreddit, and made again only if it's gone.
+ */
+export const ensureHubPost = async (): Promise<string> => {
+  const existing = await redis.get(K.hub);
+  if (existing) {
+    try {
+      const p = await reddit.getPostById(`t3_${existing.replace('t3_', '')}`);
+      if (!p.removed && p.authorName !== '[deleted]') return existing;
+    } catch {
+      // Deleted: make a new one below.
+    }
+  }
+  const got = await redis.set(K.hubLock, '1', { nx: true, expiration: new Date(Date.now() + 60_000) });
+  if (!got) {
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const again = await redis.get(K.hub);
+      if (again && again !== existing) return again;
+    }
+    throw new Error('always-today post creation in progress');
+  }
+  const post = await reddit.submitCustomPost({
+    title: "🪂 Last of 100 · Play today's island (a new island every day)",
+    postData: { live: true },
+    textFallback: { text: "Last of 100: a daily battle royale. You against 99 trained bots on a new island every day. This post always opens today's island. Open it in the Reddit app or on reddit.com to play." },
+  });
+  await redis.set(K.hub, post.id);
+  try {
+    await post.sticky(1);
+  } catch (err) {
+    console.error('could not pin the always-today post', err);
+  }
+  console.log(`[hub] always-today post ${post.id}`);
+  return post.id;
+};
+
 const asThingId = (id: string): `t1_${string}` | `t3_${string}` => {
   if (id.startsWith('t1_')) return `t1_${id.slice(3)}`;
   if (id.startsWith('t3_')) return `t3_${id.slice(3)}`;

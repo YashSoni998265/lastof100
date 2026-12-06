@@ -58,20 +58,19 @@ const Splash = () => {
       <IslandView cfg={cfg} zoom={0.82} t={40} className="bg" style={{ position: 'absolute', inset: 0 }} />
       <div className="shade-top" />
       <div className="shade-bottom" />
-      <div className="row gap6" style={{ position: 'absolute', left: 12, top: 12 }}>
+      {/* One wrapping row, so a long twist name never runs under the live count on narrow phones. */}
+      <div className="row gap6" style={{ position: 'absolute', left: 12, right: 12, top: 12, flexWrap: 'wrap' }}>
         <span className="pill">ISLAND #{day + 1}</span>
         <span className="pill" style={{ color: '#FFE29A' }}>
           {twist.emoji} {twist.name.toUpperCase()}
         </span>
-      </div>
-      {isToday && (
-        <div style={{ position: 'absolute', right: 12, top: 12 }}>
-          <span className="pill">
+        {isToday && (
+          <span className="pill" style={{ marginLeft: 'auto' }}>
             <i style={{ width: 8, height: 8, borderRadius: '50%', background: init && init.live > 0 ? '#3ddc84' : '#FF4F6E', boxShadow: `0 0 8px ${init && init.live > 0 ? '#3ddc84' : '#FF4F6E'}`, display: 'inline-block' }} />
             {init && init.live > 0 ? `${init.live} DROPPING NOW` : 'LIVE'}
           </span>
-        </div>
-      )}
+        )}
+      </div>
       <div className="col" style={{ position: 'absolute', left: 0, right: 0, top: '15%', alignItems: 'center', gap: 6 }}>
         <Logo />
         <div className="display" style={{ fontSize: 13, color: '#E6E3FF', textShadow: '0 2px 8px rgba(0,0,0,.7)' }}>

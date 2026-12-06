@@ -60,6 +60,10 @@ const HUNTERS = [0, 0, 1, 1, 2, 2, 3];
 const TOKENS = [1, 1, 1, 2, 2, 2, 3];
 /** Aim assist for the player: how far off and how late it aims, and how long it takes to lock on. */
 export const ASSIST = { err: 0.045, lag: 0.1, acquire: 0.3 };
+/** How fast aim help and running turn you (radians a second): a quick turn, never a snap. */
+export const TURN_RATE = 11;
+/** After your target goes down, aim help keeps you facing that way this long before it looks elsewhere. */
+export const SETTLE = 0.5;
 /** Bots notice you within this distance (about what your screen shows), further if you are shooting. */
 export const PLAYER_EXPOSE = 30;
 /**
@@ -212,6 +216,11 @@ export type PlayerInput = {
   crouch?: boolean;
   /** Throw a grenade at a point. */
   toss?: { kind: NadeKind; x: number; y: number } | null;
+  /**
+   * 3D view: which way the camera looks. Aim help then prefers enemies that way and leaves the ones
+   * behind the camera alone (you can't see them, so turning to them would feel random).
+   */
+  look?: number | null;
 };
 
 export const NO_INPUT: PlayerInput = { mx: 0, my: 0, aim: null, fire: false, jump: false, reload: false, swap: false, heal: false, trap: false, take: false };
@@ -337,6 +346,8 @@ export class Match {
   /** Aim-assist target and when it was locked. */
   target = -1;
   targetT = 0;
+  /** When your aim-help target last went down or out of sight. */
+  lostAt = -9;
   lastActive = 0;
   idleLevel = 0;
   huntX = 0;
@@ -1011,8 +1022,10 @@ export class Match {
     const p = this.player;
     if (!p.alive) return;
     const t = this.t;
-    const moving = Math.abs(inp.mx) + Math.abs(inp.my) > 0.15;
-    if (moving || inp.fire || inp.aim !== null || inp.heal || inp.reload) this.lastActive = t;
+    // Any deliberate push on the stick counts as playing (the stick has a gentle curve now, so a slow
+    // creep is a small number).
+    const walking = Math.hypot(inp.mx, inp.my) > 0.04;
+    if (walking || inp.fire || inp.aim !== null || inp.heal || inp.reload) this.lastActive = t;
     let mx = inp.mx;
     let my = inp.my;
     const m = Math.hypot(mx, my);
@@ -1032,10 +1045,15 @@ export class Match {
     }
     if (p.stage === 'chute') return;
 
-    let tgt = this.pickTarget(p);
+    // Aim help looks the way you look: the camera in 3D (and only what's in front of it), otherwise
+    // the way you face.
+    const look = inp.look ?? null;
+    let tgt = this.pickTarget(p, look ?? p.face, look !== null ? 1.05 : Math.PI);
     let aim: number | null = null;
+    let manual = false;
     if (inp.aim !== null && inp.soft) {
       // Gentle assist: snap to an enemy near where you are pointing.
+      manual = true;
       const near = this.softTarget(p, inp.aim);
       tgt = near;
       if (near) {
@@ -1045,20 +1063,36 @@ export class Match {
         }
         aim = Math.atan2(near.y - near.vy * ASSIST.lag - p.y, near.x - near.vx * ASSIST.lag - p.x) + gauss(this.R) * ASSIST.err;
       } else aim = inp.aim;
-    } else if (inp.aim !== null) aim = inp.aim;
-    else if (tgt) {
+    } else if (inp.aim !== null) {
+      aim = inp.aim;
+      manual = true;
+    } else if (tgt) {
       const ax = tgt.x - tgt.vx * ASSIST.lag;
       const ay = tgt.y - tgt.vy * ASSIST.lag;
       aim = Math.atan2(ay - p.y, ax - p.x) + gauss(this.R) * ASSIST.err;
     }
-    if (aim !== null) p.face = aim;
-    else if (moving) p.face = Math.atan2(my, mx);
+    // Turning. Your own aim is instant. Aim help and running turn you quickly but never in a single
+    // step, and right after a kill you keep facing the same way for a moment, so the next enemy (or
+    // the way you're running) is a visible turn instead of a snap to the opposite side.
+    const settling = t - this.lostAt < SETTLE;
+    const want = aim ?? (walking && !settling ? Math.atan2(my, mx) : null);
+    if (want !== null) {
+      if (manual) p.face = want;
+      else {
+        const d = Math.atan2(Math.sin(want - p.face), Math.cos(want - p.face));
+        const step = TURN_RATE * DT;
+        const f = Math.abs(d) <= step ? want : p.face + Math.sign(d) * step;
+        p.face = Math.atan2(Math.sin(f), Math.cos(f));
+      }
+    }
+    // Aim help only shoots once you're turned towards its target.
+    const lined = aim === null || manual || Math.abs(Math.atan2(Math.sin(aim - p.face), Math.cos(aim - p.face))) < 0.3;
     // Simple mode shoots by itself whenever aim assist has someone in its sights.
     const autoShoot = !inp.fire && !!inp.autoFire && !!tgt;
     if (inp.fire || autoShoot) {
       if (inp.aim !== null) this.fire(p, aim ?? inp.aim);
       else if (tgt) {
-        if (t - this.targetT >= ASSIST.acquire && aim !== null) this.fire(p, aim);
+        if (t - this.targetT >= ASSIST.acquire && aim !== null && lined) this.fire(p, aim);
       } else this.fire(p, p.face);
     }
     if (inp.reload) this.startReload(p);
@@ -1087,28 +1121,41 @@ export class Match {
     return found.a;
   }
 
-  /** Aim-assist target for the player: the nearest enemy in sight and in range. Sticky. */
-  pickTarget(p: Agent): Agent | null {
+  /**
+   * Aim-assist target for the player: an enemy in sight and in range, nearest first but favouring
+   * the ones in front of `ref` (an enemy behind you has to be about half as far away to win), and
+   * only within `maxOff` of it. Sticky. Right after a target goes down it only looks roughly the
+   * same way for a moment, so a kill never swings you round to someone behind you.
+   */
+  pickTarget(p: Agent, ref: number = p.face, maxOff = Math.PI): Agent | null {
     const def = WEAPONS[this.weapon(p)];
     const range = def.id === 'fists' ? 2.6 : def.range * 1.05;
+    const offOf = (e: Agent): number => {
+      const a = Math.atan2(e.y - p.y, e.x - p.x) - ref;
+      return Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+    };
     const cur = this.target >= 0 ? this.agents[this.target] : null;
-    if (cur && cur.alive && cur.stage === 'ground') {
+    if (cur) {
       const d = Math.hypot(cur.x - p.x, cur.y - p.y);
-      if (d <= range * 1.1 && this.canSee(p, cur, range * 1.1)) {
-        // Switch only if someone is much closer.
+      if (cur.alive && cur.stage === 'ground' && d <= range * 1.1 && offOf(cur) <= maxOff + 0.35 && this.canSee(p, cur, range * 1.1)) {
+        // Switch only if someone is much closer, and roughly the same way.
         const closer: { a: Agent | null } = { a: null };
         this.forAgentsNear(p.x, p.y, d * 0.55, (e) => {
-          if (e !== p && !closer.a && this.canSee(p, e, range)) closer.a = e;
+          if (e !== p && !closer.a && offOf(e) < Math.min(maxOff, 1.2) && this.canSee(p, e, range)) closer.a = e;
         });
         if (!closer.a) return cur;
-      }
+      } else this.lostAt = this.t; // down, out of sight or out of range
     }
-    const found: { a: Agent | null; d: number } = { a: null, d: Infinity };
+    const lim = this.t - this.lostAt < SETTLE ? Math.min(maxOff, 0.9) : maxOff;
+    const found: { a: Agent | null; s: number } = { a: null, s: Infinity };
     this.forAgentsNear(p.x, p.y, range, (e, d) => {
-      if (e === p || d >= found.d) return;
+      if (e === p) return;
+      const off = offOf(e);
+      const score = d * (1 + off / Math.PI);
+      if (off > lim || score >= found.s) return;
       if (!this.canSee(p, e, range)) return;
       found.a = e;
-      found.d = d;
+      found.s = score;
     });
     const b = found.a;
     if (b) {

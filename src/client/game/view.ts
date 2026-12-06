@@ -8,6 +8,9 @@ import type { Surface } from './audio';
 
 export type Pointer = { active: boolean; ox: number; oy: number; x: number; y: number };
 
+/** The movement joystick: full speed this many pixels from where your thumb landed. */
+export const STICK_R = 64;
+
 export type Overlay = {
   joystick: Pointer;
   /** Directions (radians) you were hit from, with times. */
@@ -21,6 +24,8 @@ export type View = {
   readonly tpp: boolean;
   /** You're dragging to look around right now (the camera won't steer itself). */
   looking: boolean;
+  /** You're moving yourself right now (stick, keys or auto-run): the 3D camera won't swing after you. */
+  steering: boolean;
   marker: { x: number; y: number } | null;
   heat: number[];
   onStep: ((q: Agent, surface: Surface, dist: number) => void) | null;

@@ -10,7 +10,7 @@ import { type LootKind, NADE, type NadeKind, WEAPONS } from '../../../shared/wea
 import { type World, inRiver, onRoad, raycast } from '../../../shared/world';
 import { LOOT_COLOR, OUTFITS, type Outfit, PLAYER_OUTFIT, islandPicture, lootSprite, makeCanvas } from '../art';
 import type { Surface } from '../audio';
-import type { Overlay, View } from '../view';
+import { type Overlay, STICK_R, type View } from '../view';
 import { Beams, Billboards, Decals, Icons, rgbaOf } from './gl';
 import { Island, canopyOf } from './island';
 import { Crowd, GUN_LEN, Hero, type Pose3, buildPlane } from './people';
@@ -25,6 +25,7 @@ const LOOT_CELLS: LootKind[] = ['pistol', 'smg', 'shotgun', 'rifle', 'sniper', '
 const ATLAS_COLS = 4;
 const SHOT_SHAKE: Record<string, number> = { fists: 0.02, pistol: 0.05, smg: 0.03, shotgun: 0.2, rifle: 0.045, sniper: 0.28 };
 
+const NO_TREES: number[] = [];
 const FPSLOG = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('fpslog');
 const colCache = new Map<string, [number, number, number, number]>();
 /** A CSS colour as linear RGBA (cached: the same few colours are used over and over). */
@@ -40,6 +41,7 @@ const col = (css: string): [number, number, number, number] => {
 export class View3D implements View {
   readonly tpp = true;
   looking = false;
+  steering = false;
   marker: { x: number; y: number } | null = null;
   heat: number[] = [];
   onStep: ((q: Agent, surface: Surface, dist: number) => void) | null = null;
@@ -102,6 +104,8 @@ export class View3D implements View {
   private pitchV = 0;
   private lastLook = -9;
   private camPos = new THREE.Vector3();
+  /** Trees in the way of the camera this frame. */
+  private blockers: number[] = [];
   private camLook = new THREE.Vector3();
   private snapNext = true;
   /** How far this frame sits between the last two game updates (0..1), and the matching game time. */
@@ -500,6 +504,10 @@ export class View3D implements View {
     const groundK = clamp((180 - this.camPos.y) / 140, 0, 1);
     if (groundK > 0) this.island.updateChunks(this.camLook.x, this.camLook.z, 70 + 60 * groundK, this.low ? 1 : 2);
     this.island.openBushAt(fa.alive && fa.stage === 'ground' && fa === p ? fa.bush : -1);
+    // Trees between the camera and whoever it follows are drawn see-through, so leaves never fill
+    // the screen (landing next to a pine, walking past a forest edge).
+    if (!high && fa.stage !== 'plane') this.island.seeThroughTrees(this.treesBetween(this.camPos.x, this.camPos.y, this.camPos.z, fx, this.ialt(fa) + 1.5, fy, this.blockers));
+    else this.island.seeThroughTrees(NO_TREES);
 
     // Night: a torch in your hand.
     if (this.torch) {
@@ -587,7 +595,9 @@ export class View3D implements View {
       fov += 6;
     } else if (fa.stage === 'fall' || fa.stage === 'chute') {
       const sp = Math.hypot(fa.vx, fa.vy);
-      if (idle && sp > 2) this.assist(Math.atan2(fa.vy, fa.vx), dt, 1.2);
+      // Gliding to your marker the camera turns the way you're heading; while you steer yourself it
+      // stays put (the stick is relative to the camera, so a following camera would spiral).
+      if (idle && !this.steering && sp > 2) this.assist(Math.atan2(fa.vy, fa.vx), dt, 1.2);
       const c = Math.cos(this.yawV);
       const s = Math.sin(this.yawV);
       const chute = fa.stage === 'chute';
@@ -606,18 +616,10 @@ export class View3D implements View {
       anchor.set(fx, 0, fy);
       // You won: the camera circles you slowly.
       if (cheer) this.yawV += dt * 0.55;
-      else if (idle) {
-        if (watching) this.assist(this.iface(fa), dt, 1.6);
-        else {
-          const sp = Math.hypot(fa.vx, fa.vy);
-          if (sp > 1.5) {
-            const mv = Math.atan2(fa.vy, fa.vx);
-            let d = mv - this.yawV;
-            d = Math.atan2(Math.sin(d), Math.cos(d));
-            if (Math.abs(d) < 1.75) this.assist(mv, dt, 1.25);
-          }
-        }
-      }
+      // Watching someone else: look the way they face. Your own running never turns the camera: the
+      // stick moves you relative to the camera, so a camera that chased your movement would turn the
+      // slightest sideways push into running in circles. You turn it by dragging the right side.
+      else if (idle && watching) this.assist(this.iface(fa), dt, 1.6);
       const c = Math.cos(this.yawV);
       const s = Math.sin(this.yawV);
       const rx = -s;
@@ -641,7 +643,9 @@ export class View3D implements View {
           h = top;
           break;
         }
-        if (b <= 1.4) break;
+        // Leaves too low to get under don't push the camera in any more: trees in the way are drawn
+        // see-through. Only a trunk right where the camera would be does.
+        if (top > 0 || b <= 1.4) break;
         b = Math.max(1.4, b * 0.78);
       }
       const ease = 1 - Math.exp(-dt * 2.2);
@@ -708,6 +712,44 @@ export class View3D implements View {
         }
       }
     return top;
+  }
+
+  /**
+   * Trees whose leaves sit between the camera and the person it follows (at most a few), so they can
+   * be drawn see-through instead of filling the screen.
+   */
+  private treesBetween(ax: number, ah: number, ay: number, bx: number, bh: number, by: number, out: number[]): number[] {
+    out.length = 0;
+    const kind = this.island.pal.treeKind;
+    const len = Math.hypot(bx - ax, by - ay);
+    const n = Math.max(4, Math.min(14, Math.ceil(len / 1.2)));
+    for (let k = 0; k <= n; k++) {
+      const f = k / n;
+      const sx = ax + (bx - ax) * f;
+      const sy = ay + (by - ay) * f;
+      const sh = ah + (bh - ah) * f;
+      const gx = Math.floor(sx / 16);
+      const gy = Math.floor(sy / 16);
+      for (let cy = gy - 1; cy <= gy + 1; cy++)
+        for (let cx = gx - 1; cx <= gx + 1; cx++) {
+          const list = this.treeHash.get(cy * 1000 + cx);
+          if (!list) continue;
+          for (const i of list) {
+            if (out.includes(i)) continue;
+            const t = this.w.trees[i];
+            const c = canopyOf(kind, t.r);
+            if (!c || sh < c.lo - 0.2 || sh > c.hi) continue;
+            // Pines narrow towards the top.
+            const cone = kind === 'pine' || kind === 'snow' ? 1 - ((sh - c.lo) / (c.hi - c.lo)) * 0.8 : 1;
+            // At the camera itself, also trees just beside the lens (they'd cover a third of the screen).
+            if (Math.hypot(t.x - sx, t.y - sy) < c.r * Math.max(0.25, cone) + (k === 0 ? 1.6 : 0.25)) {
+              out.push(i);
+              if (out.length >= 6) return out;
+            }
+          }
+        }
+    }
+    return out;
   }
 
   /** Walk cycles and footsteps. */
@@ -1384,13 +1426,13 @@ export class View3D implements View {
       ctx.strokeStyle = 'rgba(255,255,255,0.35)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(js.ox, js.oy, 54, 0, Math.PI * 2);
+      ctx.arc(js.ox, js.oy, STICK_R, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       const dx = js.x - js.ox;
       const dy = js.y - js.oy;
       const d = Math.hypot(dx, dy);
-      const k = d > 54 ? 54 / d : 1;
+      const k = d > STICK_R ? STICK_R / d : 1;
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
       ctx.beginPath();
       ctx.arc(js.ox + dx * k, js.oy + dy * k, 24, 0, Math.PI * 2);

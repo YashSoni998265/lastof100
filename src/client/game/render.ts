@@ -38,7 +38,7 @@ import {
   treeSprite,
 } from './art';
 import type { Surface } from './audio';
-import type { Overlay, View } from './view';
+import { type Overlay, STICK_R, type View } from './view';
 
 const CHUNK = 64;
 const MAX_CHUNKS = 30;
@@ -65,6 +65,7 @@ export class Renderer implements View {
   /** The classic top-down view. */
   readonly tpp = false;
   looking = false;
+  steering = false;
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
   readonly m: Match;
@@ -1338,13 +1339,13 @@ export class Renderer implements View {
       ctx.strokeStyle = 'rgba(255,255,255,0.35)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(js.ox, js.oy, 54, 0, Math.PI * 2);
+      ctx.arc(js.ox, js.oy, STICK_R, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       const dx = js.x - js.ox;
       const dy = js.y - js.oy;
       const d = Math.hypot(dx, dy);
-      const k = d > 54 ? 54 / d : 1;
+      const k = d > STICK_R ? STICK_R / d : 1;
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
       ctx.beginPath();
       ctx.arc(js.ox + dx * k, js.oy + dy * k, 24, 0, Math.PI * 2);

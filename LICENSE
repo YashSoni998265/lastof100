@@ -1,6 +1,9 @@
 # License (BSD-3-Clause)
 
-Copyright (c) 2025 Reddit Inc.
+Copyright (c) 2026 YashSoni998265 (Last of 100)
+
+Parts of the build setup come from Reddit's Devvit Web starter template:
+Copyright (c) 2025 Reddit Inc., under the same BSD-3-Clause terms.
 
 Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
